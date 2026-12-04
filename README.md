@@ -159,7 +159,7 @@ whose source logs are no longer available cannot be corrected from the cloud
 copy alone, because individual message timestamps are not stored there.
 
 ```sh
-llm-session-search-worker-sync -dry-run             # Parse and count; no uploads or state changes
+llm-session-search-worker-sync -dry-run             # Parse and count; no uploads or checkpoint changes
 llm-session-search-worker-sync                      # Sync continuously in the foreground
 llm-session-search-worker-sync -interval 5m         # Change the sync interval
 llm-session-search-worker-sync -once                # Sync once and exit
@@ -180,6 +180,9 @@ macos-super-daemon exec llm-session-search-worker-sync
 Input-directory overrides are available as `-codex-home` and `-claude-home`;
 pass an empty value to disable one source. `-data-dir` overrides the default
 configuration directory for testing.
+Only one sync command can run per data directory, including `-once`, `-rebuild`,
+and `-dry-run`. The command holds a lock on `sync.lock` until it exits; the lock
+file remains in the data directory and should not be deleted while sync is running.
 
 By default, missing local session files do not remove cloud sessions. To remove
 previously synced sessions that have disappeared locally:

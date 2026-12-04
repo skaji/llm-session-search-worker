@@ -112,7 +112,7 @@ func run() error {
 	claude := flags.String("claude-home", claudeDefault, "Claude data directory; empty disables it")
 	prune := flags.Bool("prune", false, "Remove previously synced sessions no longer present locally")
 	rebuild := flags.Bool("rebuild", false, "Delete this device's cloud copy and upload it again")
-	dry := flags.Bool("dry-run", false, "Parse files and report counts without network requests or state changes")
+	dry := flags.Bool("dry-run", false, "Parse files and report counts without network requests or checkpoint changes")
 	cwd := flags.String("cwd", "", "Search within this working directory and descendants")
 	filterDevice := flags.String("filter-device", "", "Search only this device")
 	offset := flags.Uint("offset", 0, "Search pagination offset")
@@ -132,6 +132,13 @@ func run() error {
 	}
 	if *interval <= 0 {
 		return errors.New("interval must be positive")
+	}
+	if command == "sync" {
+		lock, lockErr := lockSync(*dataDir)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() { _ = lock.Close() }()
 	}
 	config, err := syncer.LoadConfig(*dataDir)
 	if err != nil {
@@ -246,16 +253,6 @@ func syncOnce(ctx context.Context, config syncer.Config, dataDir, codexHome, cla
 	}
 	scope := syncer.Scope(client.Base, config.Device, codexHome, claudeHome)
 	path := filepath.Join(dataDir, syncer.StateFilename(scope))
-	// Serialize all syncs for this configuration, even if input directories differ.
-	lock, lockErr := os.OpenFile(filepath.Join(dataDir, "sync.lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if lockErr != nil {
-		return lockErr
-	}
-	defer func() { _ = lock.Close() }()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.New("another sync is running")
-	}
-	defer func() { _ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }()
 	state, stateErr := syncer.LoadState(path, scope)
 	if stateErr != nil {
 		return stateErr
@@ -272,4 +269,22 @@ func syncOnce(ctx context.Context, config syncer.Config, dataDir, codexHome, cla
 		return nil
 	}
 	return json.NewEncoder(os.Stdout).Encode(stats)
+}
+
+func lockSync(dataDir string) (*os.File, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create sync data directory: %w", err)
+	}
+	lock, err := os.OpenFile(filepath.Join(dataDir, "sync.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open sync lock: %w", err)
+	}
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, fmt.Errorf("another sync is running for data directory %s", dataDir)
+		}
+		return nil, fmt.Errorf("lock sync data directory: %w", err)
+	}
+	return lock, nil
 }
