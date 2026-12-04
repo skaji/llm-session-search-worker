@@ -22,7 +22,8 @@ npm run deploy
 `npm run deploy`, `npm run dev`, and the database migration commands read
 `settings.json` and generate the ignored `wrangler.local.json` from `wrangler.jsonc`.
 The page footer shows the Git commit used for the build, with a warning if the
-working tree had uncommitted changes. If Git metadata is unavailable, it shows
+working tree had uncommitted changes. The footer also shows each device’s last reported
+Access token expiry and report time. If Git metadata is unavailable, it shows
 `unknown`.
 The URL hostname becomes the Worker custom domain; the email becomes `ALLOWED_EMAIL`
 and the local development identity. The URL must be an HTTPS origin without a path.
@@ -166,7 +167,10 @@ llm-session-search-worker-sync -once                # Sync once and exit
 
 The continuous sync reads the configuration before each sync, so `configure`
 or `login` can replace the token without a restart. Tokens are not renewed
-automatically. To run the sync in the background on macOS, you can use
+automatically. After a successful sync, the CLI reports the token expiry at most
+once per day, and sooner when the token changes. The footer shows the last report,
+which may be older than the latest sync. Apply `npm run db:remote` and deploy the
+Worker before upgrading the CLI on each device. To run the sync in the background on macOS, you can use
 [macos-super-daemon](https://github.com/skaji/macos-super-daemon):
 
 ```sh

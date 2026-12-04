@@ -1,4 +1,4 @@
-import type { Hit, StoredSession } from "./types";
+import type { Hit, StoredSession, SyncStatus } from "./types";
 import { buildInfo } from "../dist/build-info";
 export const escape = (s: string) =>
   s.replace(
@@ -67,7 +67,18 @@ function deviceBadge(device: string) {
         : '<rect x="5" y="3" width="14" height="18" rx="2"/>';
   return `<span class="device-badge device-${style}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">${icon}</svg>${escape(device)}</span>`;
 }
-function page(body: string, email: string, layout = "") {
+function page(
+  body: string,
+  email: string,
+  layout = "",
+  statuses: SyncStatus[] = [],
+) {
+  const status = statuses
+    .map(
+      (s) =>
+        `<div>${escape(s.device)}: Token expires ${s.expires_at === null ? "unknown" : timestamp(s.expires_at * 1000) + (s.expires_at * 1000 <= Date.now() ? " (expired)" : "")} · Last reported ${s.reported_at_ms === null ? "unknown" : timestamp(s.reported_at_ms)}</div>`,
+    )
+    .join("");
   const commit = buildInfo.commit;
   const version =
     commit && /^[0-9a-f]{40,64}$/.test(commit)
@@ -80,6 +91,7 @@ function page(body: string, email: string, layout = "") {
   h1{font-size:24px;margin:0}h1 a{color:#172d49;text-decoration:none}a{color:#2056ab}
   .account{font-size:14px;overflow-wrap:anywhere}.account small{display:block;color:#657085}
   footer{margin-top:32px;color:#657085;font-size:12px}
+  .sync-status{margin-top:8px;line-height:1.7}
   .search-page{max-width:1300px}
   .search-layout{display:grid;grid-template-columns:260px minmax(0,1fr);grid-template-rows:auto 1fr;grid-template-areas:"history form" "history results";gap:0 28px;align-items:start}
   .search-layout>.search-form{grid-area:form;margin-top:0}.search-results{grid-area:results;min-width:0}
@@ -125,7 +137,7 @@ function page(body: string, email: string, layout = "") {
   @media(max-width:700px){body{padding:16px}.search-layout{grid-template-areas:"form" "results"}.search-layout>.history{display:none}.session-meta{gap:8px}h1{font-size:22px}.device-filters{gap:6px}.device-filters a{padding:4px 6px;font-size:13px}.device-filters .device-badge{padding:4px 5px;font-size:12px}}
   @media(max-width:340px){body{padding:12px}.account{font-size:13px}}
 
-  </style></head><body class="${layout}"><header><h1><a href="/">LLM Session Search</a></h1><div class="account"><small>${escape(email)}</small><a href="/cdn-cgi/access/logout">Log out</a></div></header>${body}<footer>Commit: ${version}</footer></body></html>`;
+  </style></head><body class="${layout}"><header><h1><a href="/">LLM Session Search</a></h1><div class="account"><small>${escape(email)}</small><a href="/cdn-cgi/access/logout">Log out</a></div></header>${body}<footer>Commit: ${version}${status ? `<div class="sync-status">${status}</div>` : ""}</footer></body></html>`;
 }
 export function searchPage(
   url: URL,
@@ -136,6 +148,7 @@ export function searchPage(
   },
   email: string,
   history: string[] = [],
+  statuses: SyncStatus[] = [],
 ) {
   const now = Date.now();
   const next = new URL(url);
@@ -159,6 +172,7 @@ export function searchPage(
   ${result.next_offset !== null ? `<nav><a href="${escape(next.pathname + next.search)}">Next page →</a></nav>` : ""}</main></div>`,
     email,
     "search-page",
+    statuses,
   );
 }
 export function detailPage(
@@ -169,6 +183,7 @@ export function detailPage(
   },
   email: string,
   url = new URL(`https://localhost/sessions/${result.session.id}`),
+  statuses: SyncStatus[] = [],
 ) {
   const s = result.session;
   const markdown = url.searchParams.get("markdown") === "1";
@@ -186,5 +201,7 @@ export function detailPage(
   <script src="/assets/detail.js" defer></script>
   ${markdown ? '<script src="/assets/markdown.js" defer></script>' : ""}`,
     email,
+    "",
+    statuses,
   );
 }

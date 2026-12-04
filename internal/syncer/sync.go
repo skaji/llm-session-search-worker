@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 )
 
 const (
@@ -25,11 +26,13 @@ type (
 		Records  map[int]string `json:"records"`
 	}
 	State struct {
-		Version  int                      `json:"version"`
-		Scope    string                   `json:"scope"`
-		Sessions map[string]*SessionState `json:"sessions"`
-		Pending  *Update                  `json:"pending,omitempty"`
-		Reset    bool                     `json:"reset,omitempty"`
+		Version      int                      `json:"version"`
+		Scope        string                   `json:"scope"`
+		Sessions     map[string]*SessionState `json:"sessions"`
+		Pending      *Update                  `json:"pending,omitempty"`
+		Reset        bool                     `json:"reset,omitempty"`
+		StatusToken  string                   `json:"status_token,omitempty"`
+		StatusSentAt time.Time                `json:"status_sent_at,omitzero"`
 	}
 )
 
@@ -246,4 +249,30 @@ func SessionPath(id, after string) (string, error) {
 		return "", errors.New("after must be a nonnegative integer")
 	}
 	return "/api/v1/sessions/" + id + "?after=" + after, nil
+}
+
+// ReportStatus records a successful sync at most once per day, or when the token changes.
+func ReportStatus(ctx context.Context, c *Client, state *State, path, device string, now time.Time) error {
+	tokenHash := hash(c.Token)
+	if state.StatusToken == tokenHash && !state.StatusSentAt.IsZero() && now.Sub(state.StatusSentAt) >= 0 && now.Sub(state.StatusSentAt) < 24*time.Hour {
+		return nil
+	}
+	var expiry *int64
+	if value, ok := TokenExpiry(c.Token); ok {
+		seconds := value.Unix()
+		expiry = &seconds
+	}
+	body, err := json.Marshal(struct {
+		Device    string `json:"device"`
+		ExpiresAt *int64 `json:"expires_at"`
+	}{device, expiry})
+	if err != nil {
+		return err
+	}
+	if _, err = c.request(ctx, "POST", "/api/v1/sync-status", body); err != nil {
+		return err
+	}
+	state.StatusToken = tokenHash
+	state.StatusSentAt = now
+	return state.Save(path)
 }

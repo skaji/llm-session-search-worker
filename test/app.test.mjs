@@ -768,3 +768,51 @@ test("MCP searches and reads sessions with filters and pagination", async () => 
     method: "DELETE",
   });
 });
+
+test("sync status is recorded and displayed for reported and existing devices", async () => {
+  await post([], {
+    ...session,
+    device: "status-unknown",
+    source_id: "status-test",
+  });
+  const report = (body) =>
+    mf.dispatchFetch("https://example.com/api/v1/sync-status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  assert.equal(
+    (await report({ device: "status-known", expires_at: 1000 })).status,
+    200,
+  );
+  assert.equal(
+    (await report({ device: "bad/name", expires_at: 1000 })).status,
+    400,
+  );
+  assert.equal(
+    (await report({ device: "status-known", expires_at: "invalid" })).status,
+    400,
+  );
+  let html = await (await mf.dispatchFetch("https://example.com/")).text();
+  assert.match(html, /status-known: Token expires/);
+  assert.match(
+    html,
+    /status-unknown: Token expires unknown · Last reported unknown/,
+  );
+  assert.match(html, /\(expired\)/);
+  const db = await mf.getD1Database("DB");
+  const stored = await db
+    .prepare(
+      "SELECT expires_at, reported_at_ms FROM sync_status WHERE device=?",
+    )
+    .bind("status-known")
+    .first();
+  assert.equal(stored.expires_at, 1000);
+  assert.ok(stored.reported_at_ms <= Date.now());
+  assert.equal(
+    (await report({ device: "status-known", expires_at: null })).status,
+    200,
+  );
+  html = await (await mf.dispatchFetch("https://example.com/")).text();
+  assert.match(html, /status-known: Token expires unknown/);
+});

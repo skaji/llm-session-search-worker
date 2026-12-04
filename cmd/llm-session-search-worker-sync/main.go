@@ -264,6 +264,10 @@ func syncOnce(ctx context.Context, config syncer.Config, dataDir, codexHome, cla
 	if syncErr != nil {
 		return syncErr
 	}
+	if err = syncer.ReportStatus(ctx, client, state, path, config.Device, time.Now()); err != nil {
+		return fmt.Errorf("report sync status: %w", err)
+	}
+	stats.Requests = client.Requests
 	if quiet {
 		return nil
 	}

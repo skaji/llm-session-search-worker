@@ -13,6 +13,7 @@ import { favicon } from "./favicon";
 import { detailPage, searchPage } from "./html";
 import { HTTPError, type Env } from "./types";
 import { handleMcp } from "./mcp";
+import { reportSyncStatus, syncStatuses } from "./sync-status";
 const headers = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -90,6 +91,7 @@ export default {
                   result,
                   identity.email,
                   await recentSearches(env.DB, email),
+                  await syncStatuses(env.DB),
                 ),
               )
             : json(result);
@@ -106,7 +108,14 @@ export default {
           );
           return match[1]
             ? json(result)
-            : html(detailPage(result, identity.email, url));
+            : html(
+                detailPage(
+                  result,
+                  identity.email,
+                  url,
+                  await syncStatuses(env.DB),
+                ),
+              );
         }
       }
       if (request.method === "POST" && url.pathname === "/search") {
@@ -133,6 +142,8 @@ export default {
           headers: { ...headers, Location: "/" },
         });
       }
+      if (request.method === "POST" && url.pathname === "/api/v1/sync-status")
+        return json(await reportSyncStatus(env.DB, request));
       if (request.method === "POST" && url.pathname === "/api/v1/sync")
         return json(await update(env.DB, await readUpdate(request)));
       const device = url.pathname.match(
