@@ -261,17 +261,9 @@ func ReportStatus(ctx context.Context, c *Client, state *State, path, device str
 	if state.StatusToken == tokenHash && !state.StatusSentAt.IsZero() && now.Sub(state.StatusSentAt) >= 0 && now.Sub(state.StatusSentAt) < 24*time.Hour {
 		return nil
 	}
-	var expiry *int64
-	if c.oauth != nil && c.oauth.GrantExpiresAt > 0 {
-		expiry = &c.oauth.GrantExpiresAt
-	} else if value, ok := TokenExpiry(c.Token); ok {
-		seconds := value.Unix()
-		expiry = &seconds
-	}
 	body, err := json.Marshal(struct {
-		Device    string `json:"device"`
-		ExpiresAt *int64 `json:"expires_at"`
-	}{device, expiry})
+		Device string `json:"device"`
+	}{device})
 	if err != nil {
 		return err
 	}

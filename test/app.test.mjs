@@ -769,6 +769,19 @@ test("MCP searches and reads sessions with filters and pagination", async () => 
   });
 });
 
+test("dropping sync expiry preserves the last report time", async () => {
+  const db = await mf.getD1Database("MIGRATION_DB");
+  await applyMigration(db, "0004_sync_status.sql");
+  await db
+    .prepare("INSERT INTO sync_status VALUES ('mac', 1000, 123456)")
+    .run();
+  await applyMigration(db, "0005_drop_sync_status_expiry.sql");
+  assert.deepEqual(await db.prepare("SELECT * FROM sync_status").first(), {
+    device: "mac",
+    reported_at_ms: 123456,
+  });
+});
+
 test("sync status is recorded and displayed for reported and existing devices", async () => {
   await post([], {
     ...session,
@@ -781,35 +794,32 @@ test("sync status is recorded and displayed for reported and existing devices", 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-  assert.equal(
-    (await report({ device: "status-known", expires_at: 1000 })).status,
-    200,
-  );
-  assert.equal(
-    (await report({ device: "bad/name", expires_at: 1000 })).status,
-    400,
-  );
-  assert.equal(
-    (await report({ device: "status-known", expires_at: "invalid" })).status,
-    400,
-  );
+  assert.equal((await report({ device: "status-known" })).status, 200);
+  assert.equal((await report({ device: "bad/name" })).status, 400);
+  assert.equal((await report({})).status, 400);
   let html = await (await mf.dispatchFetch("https://example.com/")).text();
   assert.match(html, /status-known: Last reported <time/);
   assert.match(html, /status-unknown: Last reported unknown/);
   assert.doesNotMatch(html, /Token expires|\(expired\)/);
   const db = await mf.getD1Database("DB");
-  const stored = await db
+  const lastReport = () =>
+    db
+      .prepare("SELECT reported_at_ms FROM sync_status WHERE device=?")
+      .bind("status-known")
+      .first("reported_at_ms");
+  const first = await lastReport();
+  assert.ok(first > 0 && first <= Date.now());
+  // Older clients still send an expiry. Ignore it and update the timestamp.
+  await db
     .prepare(
-      "SELECT expires_at, reported_at_ms FROM sync_status WHERE device=?",
+      "UPDATE sync_status SET reported_at_ms=1 WHERE device='status-known'",
     )
-    .bind("status-known")
-    .first();
-  assert.equal(stored.expires_at, 1000);
-  assert.ok(stored.reported_at_ms <= Date.now());
+    .run();
   assert.equal(
     (await report({ device: "status-known", expires_at: null })).status,
     200,
   );
+  assert.ok((await lastReport()) >= first);
   html = await (await mf.dispatchFetch("https://example.com/")).text();
   assert.match(html, /status-known: Last reported <time/);
   assert.doesNotMatch(html, /Token expires/);

@@ -18,7 +18,7 @@ export async function reportSyncStatus(db: D1Database, request: Request) {
     throw new HTTPError(415, "Use application/json");
   const text = await request.text();
   if (text.length > 1024) throw new HTTPError(413, "Body too large");
-  let value: { device?: unknown; expires_at?: unknown };
+  let value: { device?: unknown };
   try {
     value = JSON.parse(text);
   } catch {
@@ -27,22 +27,15 @@ export async function reportSyncStatus(db: D1Database, request: Request) {
   if (
     !value ||
     typeof value.device !== "string" ||
-    !/^[a-zA-Z0-9_.-]{1,128}$/.test(value.device) ||
-    !(
-      value.expires_at === null ||
-      (typeof value.expires_at === "number" &&
-        Number.isSafeInteger(value.expires_at) &&
-        value.expires_at > 0 &&
-        value.expires_at <= 8640000000000)
-    )
+    !/^[a-zA-Z0-9_.-]{1,128}$/.test(value.device)
   )
     throw new HTTPError(400, "Invalid sync status");
   await db
     .prepare(
-      `INSERT INTO sync_status(device,expires_at,reported_at_ms) VALUES(?,?,?)
-    ON CONFLICT(device) DO UPDATE SET expires_at=excluded.expires_at,reported_at_ms=excluded.reported_at_ms`,
+      `INSERT INTO sync_status(device,reported_at_ms) VALUES(?,?)
+    ON CONFLICT(device) DO UPDATE SET reported_at_ms=excluded.reported_at_ms`,
     )
-    .bind(value.device, value.expires_at, Date.now())
+    .bind(value.device, Date.now())
     .run();
   return { ok: true };
 }

@@ -164,6 +164,11 @@ automatically refresh access tokens as needed. When the grant expires or
 is revoked, run `login` again. Background sync never opens a browser to
 renew an expired grant.
 
+When upgrading from v0.0.15, deploy the Worker before upgrading the CLI or
+applying migration `0005_drop_sync_status_expiry.sql`. The new Worker accepts
+both status formats and works with either schema. The migration removes only
+the obsolete expiry column and preserves the last report time.
+
 The CLI reports its status after a successful sync, at most once per day
 or sooner after a new login. The last report can be older than the latest sync.
 

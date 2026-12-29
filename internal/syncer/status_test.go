@@ -11,6 +11,14 @@ import (
 	"time"
 )
 
+func checkStatusBody(t *testing.T, r *http.Request) {
+	t.Helper()
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["device"] != "mac" {
+		t.Errorf("invalid status body: %v, %v", body, err)
+	}
+}
+
 func TestReportStatus(t *testing.T) {
 	calls := 0
 	fail := false
@@ -19,16 +27,7 @@ func TestReportStatus(t *testing.T) {
 		if r.URL.Path != "/api/v1/sync-status" {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
-		var body struct {
-			Device    string `json:"device"`
-			ExpiresAt *int64 `json:"expires_at"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Device != "mac" {
-			t.Errorf("invalid body: %+v, %v", body, err)
-		}
-		if calls == 4 && (body.ExpiresAt == nil || *body.ExpiresAt != 4102444800) {
-			t.Errorf("incorrect expiry: %v", body.ExpiresAt)
-		}
+		checkStatusBody(t, r)
 		if fail {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -64,23 +63,17 @@ func TestReportStatus(t *testing.T) {
 }
 
 func TestOAuthStatus(t *testing.T) {
-	var reports []int64
+	reports := 0
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var report struct {
-			ExpiresAt int64 `json:"expires_at"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
-			t.Error(err)
-		}
-		reports = append(reports, report.ExpiresAt)
+		checkStatusBody(t, r)
+		reports++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{}"))
 	}))
 	defer server.Close()
 	dir := t.TempDir()
 	now := time.Now()
-	grant := now.Add(90 * 24 * time.Hour).Unix()
-	config := Config{URL: server.URL, OAuth: &OAuth{ClientID: "registered", AccessToken: "initial", ExpiresAt: now.Add(15 * time.Minute), GrantExpiresAt: grant}}
+	config := Config{URL: server.URL, OAuth: &OAuth{ClientID: "registered", AccessToken: "initial", ExpiresAt: now.Add(15 * time.Minute)}}
 	c, _ := config.Client(dir)
 	c.HTTP.Transport = server.Client().Transport
 	state := &State{}
@@ -93,9 +86,8 @@ func TestOAuthStatus(t *testing.T) {
 	c.oauth.AccessToken = "refreshed"
 	report()
 	c.oauth.ClientID = "new-login"
-	c.oauth.GrantExpiresAt = 0
 	report()
-	if len(reports) != 2 || reports[0] != grant || reports[1] != 0 {
-		t.Fatalf("unexpected expiry reports: %v", reports)
+	if reports != 2 {
+		t.Fatalf("unexpected report count: %d", reports)
 	}
 }

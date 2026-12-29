@@ -19,12 +19,11 @@ import (
 
 // OAuth stores the public client registration and credentials for one Worker.
 type OAuth struct {
-	ClientID       string    `json:"client_id"`
-	TokenURL       string    `json:"token_url"`
-	AccessToken    string    `json:"access_token"`
-	RefreshToken   string    `json:"refresh_token"`
-	ExpiresAt      time.Time `json:"expires_at"`
-	GrantExpiresAt int64     `json:"grant_expires_at,omitempty"`
+	ClientID     string    `json:"client_id"`
+	TokenURL     string    `json:"token_url"`
+	AccessToken  string    `json:"access_token"`
+	RefreshToken string    `json:"refresh_token"`
+	ExpiresAt    time.Time `json:"expires_at"`
 }
 
 type metadata struct {
@@ -69,10 +68,9 @@ func (c *Client) exchange(ctx context.Context, o OAuth, form url.Values) (OAuth,
 	form.Set("resource", c.Base)
 	form.Set("client_id", o.ClientID)
 	var response struct {
-		Access          string `json:"access_token"`
-		Refresh         string `json:"refresh_token"`
-		Lifetime        int64  `json:"expires_in"`
-		RefreshLifetime int64  `json:"refresh_token_expires_in"`
+		Access   string `json:"access_token"`
+		Refresh  string `json:"refresh_token"`
+		Lifetime int64  `json:"expires_in"`
 	}
 	now := time.Now()
 	if err := c.oauthRequest(ctx, o.TokenURL, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), &response); err != nil {
@@ -86,9 +84,6 @@ func (c *Client) exchange(ctx context.Context, o OAuth, form url.Values) (OAuth,
 	}
 	o.AccessToken = response.Access
 	o.ExpiresAt = now.Add(time.Duration(response.Lifetime) * time.Second)
-	if response.RefreshLifetime > 0 {
-		o.GrantExpiresAt = now.Unix() + response.RefreshLifetime
-	}
 	return o, nil
 }
 
