@@ -22,9 +22,9 @@ npm run deploy
 `npm run deploy`, `npm run dev`, and the database migration commands read
 `settings.json` and generate the ignored `wrangler.local.json` from `wrangler.jsonc`.
 The page footer shows the Git commit used for the build, with a warning if the
-working tree had uncommitted changes. The footer also shows each device’s last reported
-credential expiry and report time. If Git metadata is unavailable, it shows
-`unknown`.
+working tree had uncommitted changes. If Git metadata is unavailable, the commit
+shows as `unknown`. The footer also shows when each device last reported its
+sync status.
 The URL hostname becomes the Worker custom domain; the email becomes `ALLOWED_EMAIL`
 and the local development identity. The URL must be an HTTPS origin without a path.
 Keep `settings.json` on each development/deployment machine; it is not committed.
@@ -164,10 +164,8 @@ automatically refresh access tokens as needed. When the grant expires or
 is revoked, run `login` again. Background sync never opens a browser to
 renew an expired grant.
 
-The CLI reports the grant expiry after a successful sync, at most once per
-day or sooner after a new login. If the server provides no refresh token
-lifetime, the footer shows `unknown`. The short-lived access token expiry
-does not indicate when you need to log in again.
+The CLI reports its status after a successful sync, at most once per day
+or sooner after a new login. The last report can be older than the latest sync.
 
 To run the sync in the background on macOS, you can use
 [macos-super-daemon](https://github.com/skaji/macos-super-daemon):

@@ -794,12 +794,9 @@ test("sync status is recorded and displayed for reported and existing devices", 
     400,
   );
   let html = await (await mf.dispatchFetch("https://example.com/")).text();
-  assert.match(html, /status-known: Token expires/);
-  assert.match(
-    html,
-    /status-unknown: Token expires unknown · Last reported unknown/,
-  );
-  assert.match(html, /\(expired\)/);
+  assert.match(html, /status-known: Last reported <time/);
+  assert.match(html, /status-unknown: Last reported unknown/);
+  assert.doesNotMatch(html, /Token expires|\(expired\)/);
   const db = await mf.getD1Database("DB");
   const stored = await db
     .prepare(
@@ -814,5 +811,6 @@ test("sync status is recorded and displayed for reported and existing devices", 
     200,
   );
   html = await (await mf.dispatchFetch("https://example.com/")).text();
-  assert.match(html, /status-known: Token expires unknown/);
+  assert.match(html, /status-known: Last reported <time/);
+  assert.doesNotMatch(html, /Token expires/);
 });

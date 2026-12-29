@@ -76,7 +76,7 @@ function page(
   const status = statuses
     .map(
       (s) =>
-        `<div>${escape(s.device)}: Token expires ${s.expires_at === null ? "unknown" : timestamp(s.expires_at * 1000) + (s.expires_at * 1000 <= Date.now() ? " (expired)" : "")} · Last reported ${s.reported_at_ms === null ? "unknown" : timestamp(s.reported_at_ms)}</div>`,
+        `<div>${escape(s.device)}: Last reported ${s.reported_at_ms === null ? "unknown" : timestamp(s.reported_at_ms)}</div>`,
     )
     .join("");
   const commit = buildInfo.commit;

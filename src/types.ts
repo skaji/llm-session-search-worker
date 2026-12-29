@@ -43,6 +43,5 @@ export const MAX_RECORDS = 40;
 
 export interface SyncStatus {
   device: string;
-  expires_at: number | null;
   reported_at_ms: number | null;
 }

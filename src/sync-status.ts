@@ -4,7 +4,7 @@ export async function syncStatuses(db: D1Database): Promise<SyncStatus[]> {
   return (
     await db
       .prepare(
-        `SELECT devices.device, status.expires_at, status.reported_at_ms
+        `SELECT devices.device, status.reported_at_ms
     FROM (SELECT device FROM sessions UNION SELECT device FROM sync_status) devices
     LEFT JOIN sync_status status ON status.device = devices.device
     ORDER BY devices.device`,
