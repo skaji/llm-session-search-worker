@@ -254,11 +254,17 @@ func SessionPath(id, after string) (string, error) {
 // ReportStatus records a successful sync at most once per day, or when the token changes.
 func ReportStatus(ctx context.Context, c *Client, state *State, path, device string, now time.Time) error {
 	tokenHash := hash(c.Token)
+	if c.oauth != nil {
+		// Access tokens rotate frequently; report changes to the grant instead.
+		tokenHash = hash(c.oauth.ClientID)
+	}
 	if state.StatusToken == tokenHash && !state.StatusSentAt.IsZero() && now.Sub(state.StatusSentAt) >= 0 && now.Sub(state.StatusSentAt) < 24*time.Hour {
 		return nil
 	}
 	var expiry *int64
-	if value, ok := TokenExpiry(c.Token); ok {
+	if c.oauth != nil && c.oauth.GrantExpiresAt > 0 {
+		expiry = &c.oauth.GrantExpiresAt
+	} else if value, ok := TokenExpiry(c.Token); ok {
 		seconds := value.Unix()
 		expiry = &seconds
 	}

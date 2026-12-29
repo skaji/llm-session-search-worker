@@ -9,8 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -19,6 +17,8 @@ type Client struct {
 	Base     string
 	HTTP     *http.Client
 	Token    string
+	oauth    *OAuth
+	dir      string
 	Local    bool
 	Requests int
 }
@@ -35,38 +35,36 @@ func NewClient(raw string) (*Client, error) {
 	return &Client{Base: strings.TrimRight(raw, "/"), Local: local, HTTP: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
-func (c *Client) Login(ctx context.Context) error {
-	if c.Local {
-		return nil
-	}
-	command := exec.CommandContext(ctx, "cloudflared", "access", "login", c.Base)
-	command.Stdin = os.Stdin
-	command.Stderr = os.Stderr
-	// cloudflared prints the token to stdout. Keep it out of terminal logs.
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("cloudflared login: %w", err)
-	}
-	output, err := exec.CommandContext(ctx, "cloudflared", "access", "token", "--app="+c.Base).Output()
+func (config Config) Client(dir string) (*Client, error) {
+	c, err := NewClient(config.URL)
 	if err != nil {
-		return errors.New("access token unavailable after login")
+		return nil, err
 	}
-	c.Token = strings.TrimSpace(string(output))
-	return nil
+	c.dir = dir
+	c.Token = config.Token
+	c.oauth = config.OAuth
+	return c, nil
 }
 
 func (c *Client) request(ctx context.Context, method, path string, body []byte) ([]byte, error) {
-	if !c.Local && c.Token == "" {
-		return nil, fmt.Errorf("%w: token unavailable; run configure", ErrAuthentication)
+	if c.oauth != nil {
+		if err := c.refresh(ctx); err != nil {
+			return nil, err
+		}
+	} else if !c.Local && c.Token == "" {
+		return nil, fmt.Errorf("%w: token unavailable; run login", ErrAuthentication)
 	}
 	if expiry, ok := TokenExpiry(c.Token); !c.Local && ok && !expiry.After(time.Now()) {
-		return nil, fmt.Errorf("%w: token expired at %s; run configure or login", ErrAuthentication, expiry.Format(time.RFC3339))
+		return nil, fmt.Errorf("%w: token expired at %s; run login", ErrAuthentication, expiry.Format(time.RFC3339))
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if c.Token != "" {
+	if c.oauth != nil {
+		req.Header.Set("Authorization", "Bearer "+c.oauth.AccessToken)
+	} else if c.Token != "" {
 		req.Header.Set("cf-access-token", c.Token)
 	}
 	c.Requests++
@@ -76,7 +74,7 @@ func (c *Client) request(ctx context.Context, method, path string, body []byte) 
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || (res.StatusCode >= 300 && res.StatusCode < 400) {
-		return nil, fmt.Errorf("%w: token expired, revoked, or rejected by policy; run configure or login", ErrAuthentication)
+		return nil, fmt.Errorf("%w: token expired, revoked, or rejected by policy; run login", ErrAuthentication)
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 2*1024*1024+1))
 	if err != nil {

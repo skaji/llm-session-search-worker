@@ -23,7 +23,7 @@ npm run deploy
 `settings.json` and generate the ignored `wrangler.local.json` from `wrangler.jsonc`.
 The page footer shows the Git commit used for the build, with a warning if the
 working tree had uncommitted changes. The footer also shows each device’s last reported
-Access token expiry and report time. If Git metadata is unavailable, it shows
+credential expiry and report time. If Git metadata is unavailable, it shows
 `unknown`.
 The URL hostname becomes the Worker custom domain; the email becomes `ALLOWED_EMAIL`
 and the local development identity. The URL must be an HTTPS origin without a path.
@@ -100,37 +100,30 @@ llm-session-search-worker-sync configure -url "$worker_url"
 llm-session-search-worker-sync
 ```
 
-Configure the CLI once with the URL from `settings.json` (or pass that URL
-with `-url` on its first run). It saves the URL and asks for:
+Enable **Managed OAuth** on the same Access application as the Worker. Allow
+loopback clients (`127.0.0.1`) and set **Grant session duration** to the desired
+reauthentication interval (for example, Custom, 2160 hours for 90 days).
+The default 15-minute access token lifetime is fine. The CLI and MCP share
+the grant duration. The browser UI keeps its normal Access session duration.
 
-1. A unique, stable name for this computer, such as `macbook-air` or `imac`.
-2. A Cloudflare Access **application JWT** for this Worker's URL.
+`configure` asks for a unique, stable computer name, then opens a browser for
+Cloudflare Access login. Use the allowed email from `settings.json` on the
+same computer. The CLI uses a temporary loopback listener, dynamic client
+registration, and authorization code flow with PKCE. It verifies the login
+with the Worker before replacing the saved credentials. Neither setup nor
+sync requires `cloudflared`.
 
-Token input is hidden. The configuration is saved to
-`~/.llm-session-search-worker/config.json` with mode 0600. All CLI-owned
-checkpoints live under that directory (created with mode
-0700). Never commit or share it. Use distinct device names on different computers.
-
-To obtain a token using an existing `cloudflared` installation:
-
-```sh
-cloudflared access login "$worker_url"
-```
-
-Authenticate in the browser using the `email` in `settings.json` and paste the application token
-when the CLI asks. Its lifetime follows the actual issued token; changing an
-Access setting does not extend an existing token. Cloudflare API tokens and
-service tokens are not accepted here.
-
-To change the saved token or device name:
+To migrate from a saved application JWT or renew an expired grant, run:
 
 ```sh
-llm-session-search-worker-sync configure
+llm-session-search-worker-sync login
 ```
 
-Alternatively, `llm-session-search-worker-sync login` runs `cloudflared`'s browser login and
-saves the resulting token without printing it. The normal sync path does not
-require `cloudflared`; it uses the configured token directly.
+An existing JWT still works until expiry. Upgrade any running sync process
+before migrating because older versions cannot read OAuth credentials.
+Login preserves the device name and checkpoints. It does not require a rebuild.
+The CLI saves credentials in `~/.llm-session-search-worker/config.json` (0600)
+alongside checkpoints in a private directory (0700). Never commit or share it.
 
 Changing the device name creates another cloud copy. Delete the old copy
 explicitly if that is not intended. To use another Worker, run
@@ -165,12 +158,18 @@ llm-session-search-worker-sync -interval 5m         # Change the sync interval
 llm-session-search-worker-sync -once                # Sync once and exit
 ```
 
-The continuous sync reads the configuration before each sync, so `configure`
-or `login` can replace the token without a restart. Tokens are not renewed
-automatically. After a successful sync, the CLI reports the token expiry at most
-once per day, and sooner when the token changes. The footer shows the last report,
-which may be older than the latest sync. Apply `npm run db:remote` and deploy the
-Worker before upgrading the CLI on each device. To run the sync in the background on macOS, you can use
+Continuous sync rereads the configuration before each sync, so you can run
+`login` without restarting an OAuth-capable daemon. Sync, search and show
+automatically refresh access tokens as needed. When the grant expires or
+is revoked, run `login` again. Background sync never opens a browser to
+renew an expired grant.
+
+The CLI reports the grant expiry after a successful sync, at most once per
+day or sooner after a new login. If the server provides no refresh token
+lifetime, the footer shows `unknown`. The short-lived access token expiry
+does not indicate when you need to log in again.
+
+To run the sync in the background on macOS, you can use
 [macos-super-daemon](https://github.com/skaji/macos-super-daemon):
 
 ```sh

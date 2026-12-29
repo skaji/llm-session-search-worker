@@ -62,3 +62,40 @@ func TestReportStatus(t *testing.T) {
 		t.Fatalf("changed token: calls=%d, err=%v", calls, err)
 	}
 }
+
+func TestOAuthStatus(t *testing.T) {
+	var reports []int64
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report struct {
+			ExpiresAt int64 `json:"expires_at"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+			t.Error(err)
+		}
+		reports = append(reports, report.ExpiresAt)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	now := time.Now()
+	grant := now.Add(90 * 24 * time.Hour).Unix()
+	config := Config{URL: server.URL, OAuth: &OAuth{ClientID: "registered", AccessToken: "initial", ExpiresAt: now.Add(15 * time.Minute), GrantExpiresAt: grant}}
+	c, _ := config.Client(dir)
+	c.HTTP.Transport = server.Client().Transport
+	state := &State{}
+	report := func() {
+		if err := ReportStatus(t.Context(), c, state, filepath.Join(dir, "state.json"), "mac", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report()
+	c.oauth.AccessToken = "refreshed"
+	report()
+	c.oauth.ClientID = "new-login"
+	c.oauth.GrantExpiresAt = 0
+	report()
+	if len(reports) != 2 || reports[0] != grant || reports[1] != 0 {
+		t.Fatalf("unexpected expiry reports: %v", reports)
+	}
+}

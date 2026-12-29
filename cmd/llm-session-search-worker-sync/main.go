@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -31,7 +33,7 @@ func main() {
 	}
 }
 
-func configure(config *syncer.Config, dir string, askToken bool) error {
+func configure(config *syncer.Config) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("initial setup requires a terminal; run llm-session-search-worker-sync configure interactively")
 	}
@@ -53,25 +55,25 @@ func configure(config *syncer.Config, dir string, askToken bool) error {
 		return errors.New("device name must contain 1–128 letters, digits, dots, underscores, or hyphens")
 	}
 	config.Device = name
-	client, err := syncer.NewClient(config.URL)
-	if err != nil {
-		return err
+	return nil
+}
+
+func openBrowser(target string) {
+	command := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		command = "open"
 	}
-	if askToken && !client.Local {
-		_, _ = fmt.Fprintf(os.Stderr, "Cloudflare Access token for %s (hidden; Enter keeps the saved token): ", config.URL)
-		token, readErr := term.ReadPassword(int(os.Stdin.Fd()))
-		_, _ = fmt.Fprintln(os.Stderr)
-		if readErr != nil {
-			return readErr
-		}
-		if value := strings.TrimSpace(string(token)); value != "" {
-			config.Token = value
-		}
-		if len(strings.Split(config.Token, ".")) != 3 {
-			return errors.New("expected a Cloudflare Access JWT; obtain it with cloudflared access login")
-		}
+	_, _ = fmt.Fprintln(os.Stderr, "Complete Cloudflare Access login in your browser.")
+	cmd := exec.Command(command, target)
+	if err := cmd.Start(); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "Open this URL on this computer:", target)
+		return
 	}
-	return config.Save(dir)
+	go func() {
+		if cmd.Wait() != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "Open this URL on this computer:", target)
+		}
+	}()
 }
 
 func run() error {
@@ -145,28 +147,45 @@ func run() error {
 		return err
 	}
 	if *endpoint != "" && strings.TrimRight(*endpoint, "/") != config.URL {
-		if command != "configure" && (config.Token != "" || config.Device != "") {
+		if command != "configure" && (config.Token != "" || config.OAuth != nil || config.Device != "") {
 			return errors.New("use configure --url to change the endpoint; saved tokens are never sent to another origin")
 		}
 		config.URL = strings.TrimRight(*endpoint, "/")
 		config.Token = ""
+		config.OAuth = nil
 	}
 	if config.URL == "" {
 		return errors.New("worker URL is not configured; run llm-session-search-worker-sync configure -url <url from settings.json>")
 	}
-	client, err := syncer.NewClient(config.URL)
+	client, err := config.Client(*dataDir)
 	if err != nil {
 		return err
 	}
-	if command == "configure" {
-		return configure(&config, *dataDir, true)
-	}
-	if command != "login" && !*dry && (config.Device == "" || (!client.Local && config.Token == "")) {
-		if err = configure(&config, *dataDir, true); err != nil {
+	setup := command == "configure" || (config.Device == "" && (command == "login" || !*dry))
+	if setup {
+		if err = configure(&config); err != nil {
 			return err
 		}
 	}
-	client.Token = config.Token
+	if setup || command == "login" {
+		var identity []byte
+		if !client.Local || command == "login" {
+			identity, err = client.Login(ctx, openBrowser)
+			if err != nil {
+				return err
+			}
+		}
+		if err = client.SaveLogin(config.Device); err != nil {
+			return err
+		}
+		switch command {
+		case "login":
+			_, err = fmt.Fprintln(os.Stdout, string(identity))
+			return err
+		case "configure":
+			return nil
+		}
+	}
 	if command == "sync" {
 		once := func() error {
 			latest, loadErr := syncer.LoadConfig(*dataDir)
@@ -186,19 +205,6 @@ func run() error {
 
 	var data []byte
 	switch command {
-	case "login":
-		if config.Device == "" {
-			if err = configure(&config, *dataDir, false); err != nil {
-				return err
-			}
-		}
-		if err = client.Login(ctx); err == nil {
-			data, err = client.Get(ctx, "/api/v1/me")
-		}
-		if err == nil {
-			config.Token = client.Token
-			err = config.Save(*dataDir)
-		}
 	case "search":
 		values := url.Values{"q": {strings.Join(flags.Args(), " ")}, "cwd": {*cwd}, "device": {*filterDevice}, "offset": {fmt.Sprint(*offset)}}
 		data, err = client.Get(ctx, "/api/v1/search?"+values.Encode())
@@ -220,11 +226,11 @@ func run() error {
 }
 
 func syncOnce(ctx context.Context, config syncer.Config, dataDir, codexHome, claudeHome string, dry, prune, rebuild, quiet bool) error {
-	client, err := syncer.NewClient(config.URL)
+	client, err := config.Client(dataDir)
 	if err != nil {
 		return err
 	}
-	client.Token = config.Token
+
 	for _, path := range []*string{&codexHome, &claudeHome} {
 		if *path != "" {
 			*path, err = filepath.Abs(*path)

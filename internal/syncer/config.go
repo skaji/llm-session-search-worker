@@ -5,12 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 type Config struct {
 	URL    string `json:"url"`
 	Device string `json:"device"`
-	Token  string `json:"token"`
+	Token  string `json:"token,omitempty"`
+	OAuth  *OAuth `json:"oauth,omitempty"`
 }
 
 func LoadConfig(dir string) (Config, error) {
@@ -52,4 +54,27 @@ func (c Config) Save(dir string) error {
 		return err
 	}
 	return os.Rename(name, filepath.Join(dir, "config.json"))
+}
+
+// Serialize refreshes with interactive configuration writes. The sync lock
+// alone does not protect search and show against refresh token rotation.
+func withConfigLock(dir string, fn func() error) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, "config.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	return fn()
+}
+
+func (c *Client) SaveLogin(device string) error {
+	return withConfigLock(c.dir, func() error {
+		return Config{URL: c.Base, Device: device, OAuth: c.oauth}.Save(c.dir)
+	})
 }
